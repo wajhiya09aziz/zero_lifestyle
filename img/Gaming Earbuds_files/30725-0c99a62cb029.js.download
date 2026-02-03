@@ -1,0 +1,186 @@
+var _at = {}; 
+_at.owner = '0c99a62cb029'; 
+_at.idSite = '30725';
+_at.attributes = {}; 
+_at.worker = '/apps/aimtell/assets/js/aimtell-worker.js.php';
+(function() { var u='//cdn.aimtell.com/trackpush/';var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];g.type='text/javascript'; g.async=true; g.defer=true; g.src=u+'trackpush.min.js'; s.parentNode.insertBefore(g,s); })();
+
+//shopify abandoned browse setting
+var _aimtellShopifyAbandonedBrowse = false;
+var _aimtellShopifyAbandonedBrowseDelay = 10 * 60000; //convert minutes to milliseconds for setTimeout
+var _aimtellTimeout;
+
+if (window.location.protocol != 'https:' && window.location.href.indexOf('account') < 0) {
+  httpsver = 'https:' + window.location.href.substring(window.location.protocol.length);
+  fetch(httpsver, {mode: 'no-cors'}).then(function(response) {  
+      window.location.href = httpsver; //redirect
+  }).catch(function(err) {  
+    console.log('Could not access https version of site');  
+  });
+}
+
+function getUrlVars() {
+    var vars = {};
+    var parts = window.location.href.replace(/[?&]+([^=&]+)=([^&]*)/gi, function(m, key, value) {
+        vars[key] = value;
+    });
+    return vars;
+}
+
+async function _aimtellGetTrackProduct() {
+
+    console.log('[aimtell] Idle timer expired, tracking');
+	
+    await _aimtellGetShopifyProductDetails().then(product_data =>{
+		if(product_data && typeof product_data == 'object'){
+			if (product_data.available && typeof product_data.details == 'object') {
+				_aimtellTrackEvent('Aimtell', 'Shopify-Page-Inactive', window.location.origin + window.location.pathname, null, product_data.details);
+				console.log('[aimtell] tracked browse abandon event');
+			}
+			else{
+				console.log('[aimtell] product not available');
+				console.log('[aimtell] browse abandon event not tracked');
+			}
+		}
+		else{
+			console.log('[aimtell] no product data available');
+			console.log('[aimtell] browse abandon event not tracked');
+		}
+	}).catch(error =>{
+		console.error('[aimtell] error fetching product details: ' + error);
+		console.log('[aimtell] browse abandon event not tracked');
+	});
+	
+}
+
+async function _aimtellGetShopifyProductDetails() {
+	//get product information and availability
+	let product_data = {};
+	product_data.available = false;
+	product_data.details = {};
+	try {
+		const product_availability_check = await fetch(window.location.origin + window.location.pathname + '.js');
+		if (product_availability_check.ok) {
+
+			let product_availability = await product_availability_check.json();
+			product_data.available = product_availability.available;	
+
+			if (product_data.available) {
+				const product_details_check = await fetch(window.location.origin + window.location.pathname + '.json');
+				if(product_details_check.ok){
+					let product_details = await product_details_check.json();
+					if (product_details.product.image && product_details.product.image.src) product_data.details.icon = product_details.product.image.src;
+					product_data.details.price = product_details.product.variants && product_details.product.variants[0] && product_details.product.variants[0].price;
+					product_data.details.url = window.location.origin + window.location.pathname;
+					product_data.details.title = product_details.product.title;
+				}
+			}
+			
+		}
+	} catch (error) {
+		console.error('[aimtell] error fetching product details: ' + error);
+	}
+	return product_data;
+}
+
+
+function _aimtellResetTimer() {
+
+    //only run on collections pages
+    if (window.location.href.indexOf('products') > 0) {
+        clearTimeout(_aimtellTimeout);
+        _aimtellTimeout = setTimeout(_aimtellGetTrackProduct, _aimtellShopifyAbandonedBrowseDelay);
+
+    }
+
+}
+
+
+function _aimtellShopifyCartChecker(){
+
+	//generate call
+	var xhr = new XMLHttpRequest();
+	xhr.onreadystatechange = function() {
+
+		//on response      
+		if (xhr.readyState == 4) {
+			shopifyCartContents = JSON.parse(xhr.responseText);
+
+			//if there are items in cart, loop through each item
+			if(shopifyCartContents.item_count > 0){ 
+
+				//record cart information for add to cart features
+				if(!_aimtellGetCookie('_aimtellCartToken-'+shopifyCartContents.token)){
+
+			        var xmlhttp = new XMLHttpRequest(); 
+			        var _aimtellShopifyData = {};
+			        _aimtellShopifyData.subscriber = _aimtellSubscriberID;
+			        _aimtellShopifyData.cart = shopifyCartContents.token
+			        _aimtellShopifyData.idSite = _at.idSite;
+			        _aimtellShopifyData.owner_uid = _at.owner;
+			        _aimtellShopifyData.item_count = shopifyCartContents.item_count;
+
+			         //grab the first item and use the variables 
+                    try {
+                        _aimtellShopifyData.variables = {};
+                        _aimtellShopifyData.variables.price = (shopifyCartContents.items[0].price / 100);
+                        _aimtellShopifyData.variables.url = window.location.href + shopifyCartContents.items[0].url;
+                        _aimtellShopifyData.variables.icon = shopifyCartContents.items[0].image;
+                        _aimtellShopifyData.variables.title = shopifyCartContents.items[0].title;
+                    } catch (err) {
+                        console.warn('[Aimtell]' + err);
+                    }
+
+			        var postData = JSON.stringify(_aimtellShopifyData); //format data
+			        var postURL = _aimtellAPI+'/shopify/cookie'; //prod
+
+			        //fire off call to record data
+			        xmlhttp.open('POST', postURL,true);
+			        xmlhttp.setRequestHeader('Content-Type', 'text/plain;charset=UTF-8');
+			        xmlhttp.send(postData);
+
+			        //mark token as recorded
+					_aimtellSetCookie('_aimtellCartToken-'+shopifyCartContents.token, true, 1)
+				}
+
+				
+				//track each item as an event
+				for (var i = 0; i < shopifyCartContents.items.length; i++) {
+				    
+				    //only track each item once
+				    if(!_aimtellGetCookie('_aimtellAddToCart-'+shopifyCartContents.items[i].id)){
+				    	_aimtellTrackEvent('Item', 'Add To Cart', shopifyCartContents.items[i].product_title)
+				    	_aimtellSetCookie('_aimtellAddToCart-'+shopifyCartContents.items[i].id, true, 1)
+				    }
+				    
+				    
+				}
+			}
+		}
+
+	}
+	xhr.open('GET','/cart.js', true);
+	xhr.send(null);
+}
+
+//run when aimtell is ready
+function _aimtellShopifyReady(){
+	
+	if(_aimtellShopifyAbandonedBrowse){
+		console.log('[aimtell] Shopify browse abandonment enabled, with 10 minute delay');
+		window.onload = _aimtellResetTimer;
+		document.onmousemove = _aimtellResetTimer;
+		document.onkeypress = _aimtellResetTimer;
+	}
+
+	_aimtellShopifyCartChecker();
+
+	//on page load, check for all forms and add add to cart listener
+	for (var i=0; i < document.forms.length; i++) {
+	  var action = document.forms[i].getAttribute('action');
+	  if(action && action.indexOf('/cart') >= 0) {
+	    _aimtellListener(document.forms[i], 'submit', _aimtellShopifyCartChecker);
+	  }
+	}
+	
+}

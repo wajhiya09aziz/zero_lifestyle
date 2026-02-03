@@ -1,0 +1,15 @@
+hero-banner img{
+   width: 100%;
+    height: 37vw;}
+
+    smart-watches{
+        display: flex;
+        justify-content: center ;
+        margin-top: 55px;
+    }
+    .all-product{
+        margin-top: 50px;
+    }
+footer{
+    padding-left: 70px !important
+}
